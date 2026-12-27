@@ -10,6 +10,7 @@ import time
 from typing import Literal
 from fastapi import FastAPI, HTTPException, Header, Query
 from pydantic import BaseModel, Field
+from app.agent import chat_with_genie
 
 from app.data import RESTAURANTS, DISHES, RESTAURANT_BY_ID, DISHES_BY_RESTAURANT
 
@@ -18,7 +19,18 @@ app = FastAPI(
     description="Food discovery and ordering backend",
     version="1.0.0"
 )
+from fastapi.middleware.cors import CORSMiddleware
 
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=[
+        "http://localhost:5173",
+        "http://127.0.0.1:5173"
+    ],
+    allow_credentials=True,
+    allow_methods=["*"],
+    allow_headers=["*"],
+)
 SECRET_KEY = os.getenv("TWIGGY_SECRET", "development-secret-change-before-deployment")
 
 
@@ -27,6 +39,8 @@ class TokenRequest(BaseModel):
     allergens: list[str] = Field(default_factory=list)
     city: str
     budget: int = Field(default=500, gt=0)
+class GenieChatRequest(BaseModel):
+        message: str
 
 
 def create_token(profile: dict) -> str:
@@ -509,3 +523,18 @@ def cancel_order(
         "order_id": order_id,
         "status": order["status"]
     }
+@app.post("/api/genie/chat")
+async def genie_chat(
+    request: GenieChatRequest,
+    authorization: str = Header(None)
+):
+    if not authorization or not authorization.startswith("Bearer "):
+        raise HTTPException(status_code=401, detail="Authentication token required")
+
+    token = authorization.replace("Bearer ", "", 1).strip()
+
+    try:
+        reply = await chat_with_genie(request.message, token)
+        return {"reply": reply}
+    except Exception as e:
+        raise HTTPException(status_code=400, detail=str(e))
